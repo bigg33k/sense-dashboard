@@ -1,0 +1,6 @@
+.venv/
+.sense_auth.json
+__pycache__/
+.wu_api_key
+.cache/
+.settings.json

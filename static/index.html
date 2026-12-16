@@ -1,0 +1,1020 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sense Dashboard</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9;
+    --surface-1: #ffffff;
+    --text-primary: #191919;
+    --text-secondary: #666666;
+    --grid: #e7e7e7;
+    --axis: #c2c2c2;
+    --border: rgba(11,11,11,0.10);
+    --series-1: #257de0; /* usage */
+    --series-2: #f47230; /* solar */
+    --good: #0aac23;
+    --critical: #dc3c3d;
+    --wash: rgba(11,11,11,0.05);
+    --series-3: #00b894; /* temperature */
+    --ref: #8c8c8c;      /* last-year reference */
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b;
+      --surface-1: #191919;
+      --text-primary: #efefef;
+      --text-secondary: #9c9c9c;
+      --grid: #303030;
+      --axis: #474747;
+      --border: rgba(255,255,255,0.10);
+      --series-1: #338ced;
+      --series-2: #e76624;
+      --wash: rgba(255,255,255,0.06);
+      --series-3: #00a888;
+      --ref: #8a8a8a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--page); color: var(--text-primary);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px; padding: 16px 24px;
+    max-width: 1200px; margin: 0 auto;
+  }
+  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  .live { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--axis); }
+  .dot.on { background: var(--good); }
+  .dot.err { background: var(--critical); }
+  header .spacer { flex: 1; }
+  button, select, input {
+    font: inherit; color: var(--text-primary); background: var(--surface-1);
+    border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px;
+  }
+  button { cursor: pointer; }
+  button:hover { background: var(--wash); }
+  button.primary { background: var(--series-1); color: #fff; border-color: transparent; }
+  main { max-width: 1200px; margin: 0 auto; padding: 0 24px 48px; display: grid; gap: 16px; }
+  .card {
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px;
+  }
+  .card h2 { font-size: 14px; font-weight: 600; margin: 0 0 2px; }
+  .card .sub { color: var(--text-secondary); font-size: 12px; margin: 0 0 14px; }
+  .row { display: grid; gap: 16px; }
+  .tiles { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+  .two { grid-template-columns: 2fr 1fr; }
+  @media (max-width: 860px) { .two { grid-template-columns: 1fr; } }
+  .tile .label { color: var(--text-secondary); font-size: 12px; }
+  .tile .value { font-size: 32px; font-weight: 600; letter-spacing: -0.01em; margin-top: 2px; }
+  .tile .value small { font-size: 15px; font-weight: 500; color: var(--text-secondary); margin-left: 3px; }
+  .tile .note { color: var(--text-secondary); font-size: 12px; margin-top: 2px; }
+  .card-head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+  .card-head .grow { flex: 1; min-width: 200px; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 5px 12px; }
+  .seg button[aria-pressed="true"] { background: var(--wash); font-weight: 600; }
+  .legend { display: flex; gap: 14px; color: var(--text-secondary); font-size: 12px; margin: 0 0 8px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  svg text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .chart-wrap { position: relative; }
+  .tip {
+    position: absolute; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.12); white-space: nowrap; display: none; z-index: 5;
+  }
+  .tip b { font-weight: 600; }
+  .tip .k { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+  .bars { display: grid; gap: 8px; }
+  .bar-row { display: grid; grid-template-columns: minmax(90px, 160px) 1fr 72px; align-items: center; gap: 10px; }
+  .bar-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar-row .track { height: 12px; }
+  .bar-row .fill { height: 100%; border-radius: 0 4px 4px 0; background: var(--series-1); min-width: 2px; }
+  .bar-row .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+  .empty { color: var(--text-secondary); padding: 12px 0; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 13px; }
+  th, td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--grid); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--text-secondary); font-weight: 500; }
+  .ly { color: var(--text-secondary); font-size: 12px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .bar-row.cmp { grid-template-columns: minmax(90px, 160px) 1fr 72px 92px; }
+  .bar-row .lynum { text-align: right; font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .legend .ly-key { display:inline-block; width: 14px; height: 0; border-top: 2px solid var(--ref); margin-right: 5px; vertical-align: 3px; }
+  .legend .ly-key.dash { border-top-style: dashed; }
+  .legend .temp-key { display:inline-block; width: 14px; height: 0; border-top: 2px solid var(--series-3); margin-right: 5px; vertical-align: 3px; }
+  .strip-title { display:flex; gap: 12px; align-items: baseline; margin: 14px 0 2px; }
+  .strip-title h3 { font-size: 13px; font-weight: 600; margin: 0; }
+  .strip-title span { color: var(--text-secondary); font-size: 12px; }
+  .hint { color: var(--text-secondary); font-size: 12px; padding: 6px 0; }
+  button[aria-pressed="true"].toggle { background: var(--wash); font-weight: 600; }
+  dialog { border: 1px solid var(--border); border-radius: 12px; background: var(--surface-1); color: var(--text-primary); padding: 20px 22px; width: 380px; }
+  dialog::backdrop { background: rgba(0,0,0,0.45); }
+  dialog form { display: grid; gap: 12px; }
+  dialog label { display: grid; gap: 4px; font-size: 12px; color: var(--text-secondary); }
+  dialog input, dialog select { width: 100%; padding: 8px 10px; }
+  dialog .msg { min-height: 1.2em; font-size: 13px; }
+  dialog .msg.err { color: var(--critical); }
+  dialog .actions { display: flex; gap: 8px; justify-content: flex-end; }
+  .summary { display: flex; gap: 28px; flex-wrap: wrap; margin: 0 0 12px; }
+  .summary .label { color: var(--text-secondary); font-size: 12px; }
+  .summary .big { font-size: 20px; font-weight: 600; }
+  .summary .big small { font-size: 12px; font-weight: 500; color: var(--text-secondary); margin-left: 2px; }
+  .summary .ly { margin-top: 0; }
+  footer { max-width: 1200px; margin: 0 auto; padding: 0 24px 24px; color: var(--text-secondary); font-size: 12px; }
+  .error-banner { background: color-mix(in srgb, var(--critical) 12%, var(--surface-1)); border: 1px solid var(--critical);
+    border-radius: 8px; padding: 8px 12px; display: none; }
+  /* Login */
+  #login { position: fixed; inset: 0; background: var(--page); display: none; place-items: center; z-index: 20; }
+  #login form { width: 340px; display: grid; gap: 12px; }
+  #login input { width: 100%; padding: 9px 12px; }
+  #login .msg { color: var(--critical); min-height: 1.2em; font-size: 13px; }
+  .linkbtn { background: none; border: 0; padding: 0; color: var(--text-secondary); text-decoration: underline; }
+  .linkbtn:hover { background: none; color: var(--text-primary); }
+</style>
+</head>
+<body>
+
+<div id="login">
+  <div class="card">
+    <form id="login-form" autocomplete="on">
+      <div>
+        <h2 style="font-size:18px">Sign in to Sense</h2>
+        <p class="sub">Your password goes only to Sense. The dashboard keeps the session token on this computer.</p>
+      </div>
+      <div id="cred-fields" style="display:grid;gap:12px">
+        <input id="email" type="email" placeholder="Email" autocomplete="username" required>
+        <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
+      </div>
+      <div id="mfa-fields" style="display:none;gap:12px">
+        <p class="sub" style="margin:0">Enter the 6-digit code from your authenticator app.</p>
+        <input id="mfa" inputmode="numeric" autocomplete="one-time-code" placeholder="123456">
+      </div>
+      <div class="msg" id="login-msg"></div>
+      <button class="primary" type="submit" id="login-btn">Sign in</button>
+    </form>
+  </div>
+</div>
+
+<header>
+  <h1>Sense</h1>
+  <span class="live"><span class="dot" id="live-dot"></span><span id="live-text">Connecting…</span></span>
+  <span class="spacer"></span>
+  <button id="compare-btn" class="toggle" aria-pressed="false" title="Show the same time last year">Compare to last year</button>
+  <button id="settings-btn" title="Weather station and degree-day settings">Settings</button>
+  <button id="refresh-btn" title="Fetch new totals from Sense">Refresh</button>
+  <button id="logout-btn">Sign out</button>
+</header>
+
+<main>
+  <div class="error-banner" id="error"></div>
+
+  <section class="row tiles" id="now-tiles">
+    <div class="card tile"><div class="label">Using now</div><div class="value" id="t-power">–</div><div class="note" id="t-power-note">&nbsp;</div></div>
+    <div class="card tile solar-only"><div class="label">Solar now</div><div class="value" id="t-solar">–</div><div class="note" id="t-solar-note">&nbsp;</div></div>
+    <div class="card tile"><div class="label">Today so far</div><div class="value" id="t-today">–</div><div class="note" id="t-today-note">&nbsp;</div></div>
+    <div class="card tile weather-only"><div class="label" id="t-wx-label">Outside</div><div class="value" id="t-wx">–</div><div class="note" id="t-wx-note">&nbsp;</div></div>
+    <div class="card tile"><div class="label">Line</div><div class="value" id="t-volt">–</div><div class="note" id="t-hz">&nbsp;</div></div>
+  </section>
+
+  <section class="row two">
+    <div class="card">
+      <div class="card-head">
+        <div class="grow">
+          <h2>Energy by hour</h2>
+          <p class="sub" id="hourly-sub">kWh per hour, monitor local time</p>
+        </div>
+        <button id="day-prev" aria-label="Previous day">‹</button>
+        <input type="date" id="day-pick">
+        <button id="day-next" aria-label="Next day">›</button>
+        <button id="weather-btn" class="toggle" aria-pressed="true">Weather</button>
+        <button id="hourly-table-btn" aria-pressed="false">Table</button>
+      </div>
+      <div class="legend" id="hourly-legend"></div>
+      <div class="chart-wrap" id="hourly-wrap"><div class="tip" id="hourly-tip"></div></div>
+      <div id="temp-section">
+        <div class="strip-title"><h3>Temperature</h3><span id="temp-sub"></span></div>
+        <div class="chart-wrap" id="temp-wrap"></div>
+      </div>
+      <div id="hourly-table" style="display:none"></div>
+    </div>
+    <div class="card">
+      <h2>Running now</h2>
+      <p class="sub" id="devices-sub">Watts per detected device</p>
+      <div class="bars" id="live-devices"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <div class="grow">
+        <h2>Totals</h2>
+        <p class="sub" id="totals-sub">&nbsp;</p>
+      </div>
+      <div class="seg" id="scale-seg" role="group" aria-label="Period">
+        <button data-scale="DAY" aria-pressed="true">Day</button>
+        <button data-scale="WEEK" aria-pressed="false">Week</button>
+        <button data-scale="MONTH" aria-pressed="false">Month</button>
+        <button data-scale="YEAR" aria-pressed="false">Year</button>
+        <button data-scale="CYCLE" aria-pressed="false">Billing cycle</button>
+      </div>
+    </div>
+    <div class="row tiles" id="total-tiles" style="margin-bottom:18px"></div>
+    <h2 style="margin-bottom:10px">Top devices</h2>
+    <div class="bars" id="scale-devices"></div>
+  </section>
+  <section class="card">
+    <div class="card-head">
+      <div class="grow">
+        <h2>This year vs last year</h2>
+        <p class="sub" id="cmp-sub">Usage and heating degree days, compared with the same dates last year</p>
+      </div>
+      <div class="seg" id="cmp-seg" role="group" aria-label="Compare by">
+        <button data-by="day" aria-pressed="true">Day</button>
+        <button data-by="week" aria-pressed="false">Week</button>
+        <button data-by="month" aria-pressed="false">Month</button>
+      </div>
+      <button id="cmp-table-btn" aria-pressed="false">Table</button>
+    </div>
+    <div class="summary" id="cmp-summary"></div>
+    <div class="legend" id="cmp-legend"></div>
+    <div class="chart-wrap" id="cmp-wrap"><div class="tip" id="cmp-tip"></div></div>
+    <div id="cmp-hdd-section">
+      <div class="strip-title"><h3>Heating degree days</h3><span id="cmp-hdd-sub"></span></div>
+      <div class="chart-wrap" id="cmp-hdd-wrap"></div>
+    </div>
+    <div id="cmp-table" style="display:none"></div>
+  </section>
+</main>
+
+<footer id="footer"></footer>
+
+<dialog id="settings">
+  <form method="dialog" id="settings-form">
+    <div>
+      <h2 style="font-size:16px;margin:0 0 2px">Weather settings</h2>
+      <p class="sub" style="margin:0">Any Weather Underground personal weather station works. Find IDs on the wunderground.com map.</p>
+    </div>
+    <label>Station ID<input id="set-station" placeholder="e.g. KXXCITY12" autocomplete="off" spellcheck="false"></label>
+    <label>Units<select id="set-units"><option value="e">°F (imperial)</option><option value="m">°C (metric)</option></select></label>
+    <label>Degree-day base temperature<input id="set-base" type="number" step="0.5" placeholder="65 °F / 18 °C"></label>
+    <div class="msg" id="set-msg"></div>
+    <div class="actions">
+      <button type="button" id="set-cancel">Cancel</button>
+      <button type="submit" class="primary" id="set-save">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const state = {
+  status: null, trends: null, lastYear: null, scale: "DAY", day: null, hourly: null, weather: null,
+  weatherErr: null, tz: null, timers: [],
+  compare: localStorage.getItem("sense.compare") === "1",
+  showWeather: localStorage.getItem("sense.weather") !== "0",
+};
+
+/* ---------- helpers ---------- */
+async function api(path, body) {
+  const opts = body === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  };
+  const res = await fetch(path, opts);
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && path !== "/api/login" && path !== "/api/mfa") { showLogin(); }
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+const fmtW = (w) => {
+  w = Number(w) || 0;
+  return Math.abs(w) >= 1000 ? [ (w / 1000).toFixed(2), "kW" ] : [ Math.round(w).toString(), "W" ];
+};
+const fmtKwh = (v, d) => (v == null ? "–" : Number(v).toFixed(d ?? (Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2)));
+const setValue = (el, [num, unit]) => { el.innerHTML = `${num}<small>${unit}</small>`; };
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function showError(msg) { const e = $("error"); e.textContent = msg || ""; e.style.display = msg ? "block" : "none"; }
+function localToday() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: state.tz || undefined, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+function shiftDay(iso, n) {
+  const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10);
+}
+const fmtDate = (iso, opts = { month: "short", day: "numeric", year: "numeric" }) =>
+  new Date(iso + "T12:00:00Z").toLocaleDateString([], { ...opts, timeZone: "UTC" });
+const hourLabel = (h) => (h === 0 ? "12a" : h < 12 ? `${h}a` : h === 12 ? "12p" : `${h - 12}p`);
+/** "▲ 12%" style change; neutral ink, the arrow and sign carry direction. */
+function change(now, before) {
+  if (now == null || before == null || !(before > 0)) return "";
+  const pct = ((now - before) / before) * 100;
+  if (Math.abs(pct) < 0.5) return "≈ same";
+  return `${pct > 0 ? "▲" : "▼"} ${Math.abs(pct).toFixed(0)}%`;
+}
+
+/* ---------- login ---------- */
+let mfaStep = false;
+function showLogin(mfa = false) {
+  stopPolling();
+  mfaStep = mfa;
+  $("login").style.display = "grid";
+  $("cred-fields").style.display = mfa ? "none" : "grid";
+  $("mfa-fields").style.display = mfa ? "grid" : "none";
+  $("login-btn").textContent = mfa ? "Verify" : "Sign in";
+  (mfa ? $("mfa") : $("email")).focus();
+}
+$("login-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  $("login-msg").textContent = "";
+  $("login-btn").disabled = true;
+  try {
+    const r = mfaStep
+      ? await api("/api/mfa", { code: $("mfa").value })
+      : await api("/api/login", { email: $("email").value, password: $("password").value });
+    if (r.mfa_required) { showLogin(true); return; }
+    $("password").value = ""; $("mfa").value = "";
+    $("login").style.display = "none";
+    await boot();
+  } catch (e) {
+    $("login-msg").textContent = e.message;
+  } finally {
+    $("login-btn").disabled = false;
+  }
+});
+$("logout-btn").onclick = async () => { await api("/api/logout", {}).catch(() => {}); showLogin(false); };
+
+/* ---------- realtime ---------- */
+async function loadRealtime() {
+  try {
+    const r = await api("/api/realtime");
+    setValue($("t-power"), fmtW(r.power_w));
+    const on = r.devices.filter((d) => d.w > 0 && d.id !== "always_on" && d.id !== "unknown").length;
+    $("t-power-note").textContent = `${on} device${on === 1 ? "" : "s"} detected running`;
+    setValue($("t-solar"), fmtW(r.solar_w));
+    if (state.status?.solar_configured) {
+      const net = (r.solar_w || 0) - (r.power_w || 0);
+      $("t-solar-note").textContent = net >= 0 ? `Exporting ${fmtW(net).join(" ")}` : `Importing ${fmtW(-net).join(" ")}`;
+    }
+    const v = (r.voltage || []).filter((x) => x);
+    $("t-volt").innerHTML = v.length ? `${v.map((x) => Math.round(x)).join(" / ")}<small>V</small>` : "–";
+    $("t-hz").textContent = r.hz ? `${Number(r.hz).toFixed(2)} Hz` : " ";
+    renderBars($("live-devices"), r.devices.filter((d) => d.w > 0), (d) => d.w, (d) => fmtW(d.w).join(" "),
+      "Nothing detected running right now.");
+    const t = new Date(r.fetched_at);
+    $("live-dot").className = "dot on";
+    $("live-text").textContent = `Live · updated ${t.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" })}`;
+    showError("");
+  } catch (e) {
+    $("live-dot").className = "dot err";
+    $("live-text").textContent = "Live data unavailable";
+    showError(`Realtime: ${e.message}`);
+  }
+}
+
+async function loadCurrentWeather() {
+  const wx = state.status?.weather;
+  if (!wx?.configured) {
+    $("t-wx").textContent = "–";
+    $("t-wx-note").textContent = wx?.has_key ? "Choose a station in Settings" : "Add a Weather Underground API key";
+    return;
+  }
+  try {
+    const c = await api("/api/weather/current");
+    $("t-wx-label").textContent = `Outside · ${c.neighborhood || c.station}`;
+    $("t-wx").innerHTML = c.temp == null ? "–" : `${Math.round(c.temp)}<small>${esc(c.unit)}</small>`;
+    const bits = [];
+    if (c.humidity != null) bits.push(`${Math.round(c.humidity)}% humidity`);
+    if (c.wind_speed != null) bits.push(`wind ${Math.round(c.wind_speed)}`);
+    if (c.observed_at) bits.push(new Date(c.observed_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
+    $("t-wx-note").textContent = bits.join(" · ") || " ";
+  } catch (e) {
+    $("t-wx").textContent = "–";
+    $("t-wx-note").textContent = e.message;
+  }
+}
+
+function wxHint(w) {
+  if (!w?.has_key) return "Weather needs a Weather Underground API key: save it in .wu_api_key next to server.py (or set WU_API_KEY) and restart the server.";
+  return "Choose a Weather Underground station in Settings to show weather.";
+}
+
+/* ---------- horizontal bars ---------- */
+/* opts.compare: (d) => {text, title} shown in an extra column */
+function renderBars(el, items, valueOf, labelOf, emptyText, limit = 12, opts = {}) {
+  if (!items.length) { el.innerHTML = `<div class="empty">${esc(emptyText)}</div>`; return; }
+  const shown = items.slice(0, limit);
+  const rest = items.slice(limit);
+  if (rest.length) shown.push({ name: `Other (${rest.length})`, _v: rest.reduce((a, d) => a + valueOf(d), 0), _other: true, _items: rest });
+  const max = Math.max(...shown.map((d) => d._other ? d._v : valueOf(d)), 1e-9);
+  el.innerHTML = shown.map((d) => {
+    const v = d._other ? d._v : valueOf(d);
+    const label = d._other ? (labelOf === labelKwh ? `${fmtKwh(v)} kWh` : fmtW(v).join(" ")) : labelOf(d);
+    const cmp = opts.compare ? opts.compare(d) : null;
+    return `<div class="bar-row${opts.compare ? " cmp" : ""}" title="${esc(d.name)}: ${esc(label)}${cmp?.title ? " · " + esc(cmp.title) : ""}">
+      <span class="name">${esc(d.name)}</span>
+      <div class="track"><div class="fill" style="width:${(v / max * 100).toFixed(1)}%"></div></div>
+      <span class="num">${esc(label)}</span>${opts.compare ? `<span class="lynum">${esc(cmp?.text || "")}</span>` : ""}</div>`;
+  }).join("");
+}
+const labelKwh = (d) => `${fmtKwh(d.kwh)} kWh`;
+
+/* ---------- totals ---------- */
+async function loadTrends(force = false) {
+  try {
+    state.trends = await api("/api/trends" + (force ? "?refresh=1" : ""));
+    renderTotals();
+    const day = state.trends.scales.DAY;
+    setValue($("t-today"), [fmtKwh(day.usage), "kWh"]);
+    $("t-today-note").textContent = state.status?.solar_configured
+      ? `${fmtKwh(day.production)} kWh solar · ${day.solar_powered ?? 0}% solar-powered`
+      : `${day.devices.length} devices with usage`;
+  } catch (e) { showError(`Totals: ${e.message}`); }
+}
+async function loadLastYear() {
+  if (!state.compare) return;
+  try {
+    state.lastYear = await api("/api/last_year");
+    renderTotals();
+  } catch (e) { showError(`Last year: ${e.message}`); return; }
+  if (state.status?.weather?.configured) {
+    try {
+      state.dd = await api("/api/degree_days");
+      state.ddErr = null;
+    } catch (e) { state.dd = null; state.ddErr = e.message; }
+    renderTotals();
+  }
+}
+// Below this many degree days, kWh/HDD is mostly baseload over a small number and swings wildly.
+const MIN_HDD = 10;
+/** "based on 25 of 31 days" when the station has gaps. */
+function coverage(x) {
+  const miss = [];
+  if (x.days < x.days_expected) miss.push(`${x.days} of ${x.days_expected} days`);
+  if (x.partial_hours < x.partial_hours_expected) miss.push(`${x.partial_hours} of ${x.partial_hours_expected} hours today`);
+  return miss.length ? `station data for ${miss.join(", ")}` : "";
+}
+function renderTotals() {
+  const s = state.trends?.scales?.[state.scale];
+  if (!s) return;
+  const ly = state.compare ? state.lastYear?.scales?.[state.scale] : null;
+  const solar = state.status?.solar_configured;
+  // [label, value, unit, last-year to-date, last-year full period]
+  const tiles = [["Usage", s.usage, "kWh", ly?.to_date?.usage, ly?.usage]];
+  if (solar) {
+    tiles.push(
+      ["Solar production", s.production, "kWh", ly?.to_date?.production, ly?.production],
+      ["From grid", s.from_grid, "kWh", null, ly?.from_grid],
+      ["To grid", s.to_grid, "kWh", null, ly?.to_grid],
+      ["Solar-powered", s.solar_powered, "%", null, ly?.solar_powered]);
+  }
+  let ddTiles = "";
+  if (state.compare && state.status?.weather?.configured) {
+    const dd = state.dd?.scales?.[state.scale];
+    const unit = state.dd?.unit || state.status.weather.unit;
+    if (!dd) {
+      ddTiles = `<div class="tile"><div class="label">Heating degree days</div><div class="value">–</div><div class="ly">${esc(state.ddErr || "Loading weather history…")}</div></div>`;
+    } else {
+      const a = dd.this, b = dd.last_year;
+      const covA = coverage(a), covB = coverage(b);
+      ddTiles = `<div class="tile" title="Base ${state.dd.hdd_base}${esc(unit)}. Per day: max(0, base − (high + low) / 2)">
+        <div class="label">Heating degree days (base ${state.dd.hdd_base}${esc(unit)})</div>
+        <div class="value">${a.hdd.toFixed(0)}<small>HDD</small></div>
+        <div class="ly">Same point last year ${b.hdd.toFixed(0)} · ${esc(change(a.hdd, b.hdd) || "–")}${covA ? `<br>This year: ${esc(covA)}` : ""}${covB ? `<br>Last year: ${esc(covB)}` : ""}</div></div>`;
+      const lyUse = ly?.to_date?.usage;
+      if (a.hdd >= MIN_HDD && b.hdd >= MIN_HDD && lyUse != null) {
+        const per = s.usage / a.hdd, perLy = lyUse / b.hdd;
+        ddTiles += `<div class="tile" title="Usage divided by heating degree days. Includes baseload, so it is only a rough weather-adjusted measure.">
+          <div class="label">kWh per degree day</div>
+          <div class="value">${per.toFixed(2)}<small>kWh/HDD</small></div>
+          <div class="ly">Same point last year ${perLy.toFixed(2)} · ${esc(change(per, perLy) || "–")}</div></div>`;
+      }
+    }
+  }
+  $("total-tiles").innerHTML = tiles.map(([l, v, u, lyTo, lyFull]) => {
+    let note = "";
+    if (state.compare) {
+      if (!ly) note = `<div class="ly">Loading last year…</div>`;
+      else if (u === "%") note = `<div class="ly">Last year ${lyFull ?? "–"}%</div>`;
+      else {
+        const parts = [];
+        if (lyTo != null) parts.push(`Same point last year ${fmtKwh(lyTo)} · ${change(v, lyTo)}`);
+        parts.push(`Last year's whole ${periodName()} ${fmtKwh(lyFull)}`);
+        note = `<div class="ly">${parts.map(esc).join("<br>")}</div>`;
+      }
+    }
+    return `<div class="tile"><div class="label">${l}</div><div class="value">${u === "%" ? (v ?? "–") : fmtKwh(v)}<small>${u}</small></div>${note}</div>`;
+  }).join("") + ddTiles;
+  const start = s.start ? new Date(s.start) : null;
+  const dateOpts = { timeZone: state.tz || undefined, month: "short", day: "numeric", year: "numeric" };
+  let sub = start ? `Since ${start.toLocaleDateString([], dateOpts)}` : "";
+  if (ly?.start) sub += ` · compared with the period from ${new Date(ly.start).toLocaleDateString([], dateOpts)}`;
+  if (state.trends?.fetched_at) sub += ` · fetched ${new Date(state.trends.fetched_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+  $("totals-sub").textContent = sub || " ";
+
+  let compare = null;
+  if (ly) {
+    const byId = new Map(), byName = new Map();
+    for (const d of ly.devices) { byId.set(d.id, d); byName.set(d.name, d); }
+    compare = (d) => {
+      if (d._other) return { text: "" };
+      const prev = byId.get(d.id) || byName.get(d.name);
+      if (!prev) return { text: "new", title: "no usage last year" };
+      const base = prev.kwh_to_date ?? prev.kwh;
+      return { text: change(d.kwh, base) || "–", title: `last year ${fmtKwh(base)} kWh ${prev.kwh_to_date != null ? "at the same point" : "(whole period)"}` };
+    };
+  }
+  renderBars($("scale-devices"), s.devices, (d) => d.kwh, labelKwh, "No device breakdown for this period.", 15, { compare });
+}
+const periodName = () => ({ DAY: "day", WEEK: "week", MONTH: "month", YEAR: "year", CYCLE: "cycle" }[state.scale]);
+$("scale-seg").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-scale]"); if (!b) return;
+  state.scale = b.dataset.scale;
+  for (const x of $("scale-seg").querySelectorAll("button")) x.setAttribute("aria-pressed", String(x === b));
+  renderTotals();
+});
+$("refresh-btn").onclick = () => { loadTrends(true).then(loadLastYear); loadHourly(); loadRealtime(); loadCurrentWeather(); loadCompare(); };
+$("compare-btn").onclick = () => {
+  state.compare = !state.compare;
+  localStorage.setItem("sense.compare", state.compare ? "1" : "0");
+  syncToggles();
+  renderTotals();
+  loadLastYear();
+  loadHourly();
+};
+$("weather-btn").onclick = () => {
+  state.showWeather = !state.showWeather;
+  localStorage.setItem("sense.weather", state.showWeather ? "1" : "0");
+  syncToggles();
+  loadHourly();
+};
+function syncToggles() {
+  $("compare-btn").setAttribute("aria-pressed", String(state.compare));
+  $("weather-btn").setAttribute("aria-pressed", String(state.showWeather));
+  $("temp-section").style.display = state.showWeather ? "" : "none";
+}
+
+/* ---------- hourly chart ---------- */
+async function loadHourly() {
+  const day = state.day || localToday();
+  $("day-pick").value = day;
+  $("day-pick").max = localToday();
+  $("day-next").disabled = day >= localToday();
+  const q = `date=${day}${state.compare ? "&compare=1" : ""}`;
+  const wantWeather = state.showWeather && state.status?.weather?.configured;
+  const [h, w] = await Promise.allSettled([
+    api(`/api/hourly?${q}`),
+    wantWeather ? api(`/api/weather?${q}`) : Promise.resolve(null),
+  ]);
+  if (h.status === "rejected") {
+    $("hourly-wrap").querySelector("svg")?.remove();
+    showError(`Hourly: ${h.reason.message}`);
+    return;
+  }
+  state.hourly = h.value;
+  state.weather = w.status === "fulfilled" ? w.value : null;
+  state.weatherErr = w.status === "rejected" ? w.reason.message : null;
+  renderHourly();
+}
+function setDay(d) { state.day = d > localToday() ? localToday() : d; loadHourly(); }
+$("day-prev").onclick = () => setDay(shiftDay(state.day || localToday(), -1));
+$("day-next").onclick = () => setDay(shiftDay(state.day || localToday(), 1));
+$("day-pick").onchange = (e) => e.target.value && setDay(e.target.value);
+$("hourly-table-btn").onclick = (e) => {
+  const on = e.target.getAttribute("aria-pressed") !== "true";
+  e.target.setAttribute("aria-pressed", String(on));
+  $("hourly-table").style.display = on ? "block" : "none";
+  $("hourly-wrap").style.display = on ? "none" : "block";
+  $("temp-wrap").style.display = on ? "none" : "block";
+};
+
+function niceMax(v) {
+  if (v <= 0) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
+  return 10 * p;
+}
+/** Even-step ticks covering [lo, hi] for the temperature strip. */
+function niceRange(lo, hi) {
+  const span = Math.max(hi - lo, 4);
+  const step = [1, 2, 5, 10, 20].find((s) => span / s <= 4) || 20;
+  return { lo: Math.floor(lo / step) * step, hi: Math.ceil(hi / step) * step, step };
+}
+
+// Shared horizontal layout so the temperature strip lines up hour-for-hour with the bars.
+function hourLayout(wrap) {
+  const W = Math.max(wrap.clientWidth || $("hourly-wrap").clientWidth, 300);
+  const m = { r: 8, l: 40 };
+  const iw = W - m.l - m.r, slots = 24, step = iw / slots;
+  return { W, m, iw, step, cx: (hour) => m.l + step * hour + step / 2 };
+}
+
+function renderHourly() {
+  const wrap = $("hourly-wrap"), tip = $("hourly-tip");
+  wrap.querySelector("svg")?.remove();
+  const hours = state.hourly.hours;
+  const ly = state.compare ? state.hourly.last_year : null;
+  const lyByHour = new Map((ly?.hours || []).map((h) => [h.local_hour, h]));
+  const wx = state.showWeather ? state.weather : null;
+  const wxByHour = new Map((wx?.hours || []).map((h) => [h.local_hour, h]));
+  const wxLyByHour = new Map((wx?.last_year?.hours || []).map((h) => [h.local_hour, h]));
+  const unit = state.status?.weather?.unit || "°F";
+  const solar = state.status?.solar_configured;
+  const total = hours.reduce((a, h) => a + h.consumption, 0);
+  const prod = hours.reduce((a, h) => a + h.production, 0);
+  let sub = `${fmtKwh(total)} kWh used` + (solar ? ` · ${fmtKwh(prod)} kWh solar` : "");
+  if (ly) {
+    // Compare like with like: only the hours that exist so far today.
+    const upTo = new Set(hours.map((h) => h.local_hour));
+    const lyTotal = ly.hours.filter((h) => upTo.has(h.local_hour)).reduce((a, h) => a + h.consumption, 0);
+    sub += ` · ${fmtDate(ly.date)}: ${fmtKwh(lyTotal)} kWh over the same hours (${change(total, lyTotal) || "–"})`;
+  }
+  $("hourly-sub").textContent = sub + ` · ${state.hourly.time_zone}`;
+  const legend = [];
+  if (solar || ly) legend.push(`<span><i style="background:var(--series-1)"></i>Usage</span>`);
+  if (solar) legend.push(`<span><i style="background:var(--series-2)"></i>Solar</span>`);
+  if (ly) legend.push(`<span><span class="ly-key"></span>Usage ${esc(fmtDate(ly.date))}</span>`);
+  $("hourly-legend").innerHTML = legend.join("");
+
+  // table view
+  const cols = ["Hour", "Usage kWh"];
+  if (solar) cols.push("Solar kWh", "Net kWh");
+  if (ly) cols.push(`Usage ${fmtDate(ly.date, { month: "short", day: "numeric", year: "numeric" })}`);
+  if (wx) cols.push(`Temp ${unit}`);
+  if (wx?.last_year) cols.push(`Temp ${fmtDate(wx.last_year.date)}`);
+  const allHours = [...new Set([...hours.map((h) => h.local_hour), ...lyByHour.keys()])].sort((a, b) => a - b);
+  const hByHour = new Map(hours.map((h) => [h.local_hour, h]));
+  const f3 = (v) => (v == null ? "–" : v.toFixed(3));
+  const f1 = (v) => (v == null ? "–" : v.toFixed(1));
+  $("hourly-table").innerHTML = `<table><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>` +
+    allHours.map((hr) => {
+      const h = hByHour.get(hr);
+      const cells = [hourLabel(hr), f3(h?.consumption)];
+      if (solar) cells.push(f3(h?.production), f3(h?.net_production));
+      if (ly) cells.push(f3(lyByHour.get(hr)?.consumption));
+      if (wx) cells.push(f1(wxByHour.get(hr)?.temp));
+      if (wx?.last_year) cells.push(f1(wxLyByHour.get(hr)?.temp));
+      return `<tr>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`;
+    }).join("") + `</tbody></table>`;
+
+  const L = hourLayout(wrap);
+  const { W, m, step } = L;
+  const H = 240, top = 8, bottom = 24, ih = H - top - bottom;
+  const series = solar ? ["consumption", "production"] : ["consumption"];
+  const color = { consumption: "var(--series-1)", production: "var(--series-2)" };
+  const label = { consumption: "Usage", production: "Solar" };
+  const peak = Math.max(...hours.flatMap((h) => series.map((s) => h[s])), ...(ly?.hours || []).map((h) => h.consumption), 0.001);
+  const ymax = niceMax(peak);
+  const y = (v) => top + ih - (v / ymax) * ih;
+  const groupW = Math.min(step * 0.72, 34);
+  const gap = 2;
+  const barW = (groupW - gap * (series.length - 1)) / series.length;
+
+  let out = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" role="img" aria-label="Energy per hour bar chart">`;
+  for (let i = 0; i <= 4; i++) {
+    const v = (ymax / 4) * i, yy = y(v);
+    out += `<line x1="${m.l}" x2="${W - m.r}" y1="${yy}" y2="${yy}" stroke="${i ? "var(--grid)" : "var(--axis)"}" stroke-width="1"/>`;
+    out += `<text x="${m.l - 6}" y="${yy + 4}" text-anchor="end">${+v.toFixed(2)}</text>`;
+  }
+  hours.forEach((h) => {
+    const cx = L.cx(h.local_hour);
+    series.forEach((s, k) => {
+      const v = h[s]; if (v <= 0) return;
+      const x = cx - groupW / 2 + k * (barW + gap);
+      const t = y(v), hgt = Math.max(1, top + ih - t), r = Math.min(4, barW / 2, hgt);
+      out += `<path fill="${color[s]}" d="M${x},${t + hgt} V${t + r} Q${x},${t} ${x + r},${t} H${x + barW - r} Q${x + barW},${t} ${x + barW},${t + r} V${t + hgt} Z"/>`;
+    });
+  });
+  if (ly && ly.hours.length) {
+    // Last year's usage as a step outline on the same kWh axis.
+    let d = "";
+    for (const h of ly.hours) {
+      const x0 = m.l + step * h.local_hour, yy = y(h.consumption);
+      d += (d ? ` L${x0},${yy}` : `M${x0},${yy}`) + ` L${x0 + step},${yy}`;
+    }
+    out += `<path d="${d}" fill="none" stroke="var(--ref)" stroke-width="2" stroke-linejoin="round"/>`;
+  }
+  for (let hr = 0; hr < 24; hr += 3) out += `<text x="${L.cx(hr)}" y="${H - 6}" text-anchor="middle">${hourLabel(hr)}</text>`;
+  out += `<rect class="hover-band" x="0" y="${top}" width="${step}" height="${ih}" fill="var(--wash)" style="display:none"/>`;
+  out += `<rect x="${m.l}" y="${top}" width="${L.iw}" height="${ih}" fill="transparent" class="hit"/></svg>`;
+  wrap.insertAdjacentHTML("beforeend", out);
+  if (!hours.length && !ly?.hours?.length) {
+    wrap.querySelector("svg").insertAdjacentHTML("beforeend", `<text x="${W / 2}" y="${H / 2}" text-anchor="middle">No hours recorded for this day yet.</text>`);
+  }
+
+  const tipFor = (hr) => {
+    const h = hByHour.get(hr), p = lyByHour.get(hr), t = wxByHour.get(hr), tl = wxLyByHour.get(hr);
+    if (!h && !p && !t) return null;
+    const lines = [`<b>${hourLabel(hr)}–${hourLabel((hr + 1) % 24)}</b>`];
+    if (h) {
+      series.forEach((s) => lines.push(`<span class="k" style="background:${color[s]}"></span>${label[s]} ${h[s].toFixed(3)} kWh`));
+      if (solar) lines.push(`Net ${h.net_production >= 0 ? "export" : "import"} ${Math.abs(h.net_production).toFixed(3)} kWh`);
+    }
+    if (p) lines.push(`<span class="k" style="background:var(--ref)"></span>${esc(fmtDate(ly.date))} ${p.consumption.toFixed(3)} kWh`);
+    if (t) lines.push(`<span class="k" style="background:var(--series-3)"></span>${t.temp.toFixed(1)}${esc(unit)}` + (tl ? ` (${fmtDate(wx.last_year.date)}: ${tl.temp.toFixed(1)}${esc(unit)})` : ""));
+    return lines.join("<br>");
+  };
+  attachHover(wrap, L, tipFor);
+  renderTemp(L, tipFor);
+}
+
+function attachHover(wrap, L, tipFor) {
+  const svg = wrap.querySelector("svg"), band = svg.querySelector(".hover-band"), hit = svg.querySelector(".hit");
+  const tip = $("hourly-tip");
+  const hide = () => { document.querySelectorAll(".hover-band").forEach((b) => (b.style.display = "none")); tip.style.display = "none"; };
+  hit.addEventListener("mousemove", (ev) => {
+    const rect = svg.getBoundingClientRect();
+    const hr = Math.floor((ev.clientX - rect.left - L.m.l) / L.step);
+    const html = hr >= 0 && hr < 24 ? tipFor(hr) : null;
+    if (!html) return hide();
+    // Highlight the same hour in both the energy chart and the temperature strip.
+    document.querySelectorAll(".hover-band").forEach((b) => { b.setAttribute("x", L.m.l + L.step * hr); b.style.display = "block"; });
+    tip.innerHTML = html;
+    tip.style.display = "block";
+    const host = $("hourly-wrap").getBoundingClientRect();
+    tip.style.left = Math.min(ev.clientX - host.left + 14, L.W - tip.offsetWidth - 4) + "px";
+    tip.style.top = (ev.clientY - host.top - 10) + "px";
+  });
+  hit.addEventListener("mouseleave", hide);
+}
+
+function renderTemp(L, tipFor) {
+  const wrap = $("temp-wrap");
+  wrap.innerHTML = "";
+  if (!state.showWeather) return;
+  const wxCfg = state.status?.weather;
+  if (!wxCfg?.configured) {
+    $("temp-sub").textContent = "";
+    wrap.innerHTML = `<div class="hint">${wxHint(wxCfg)}</div>`;
+    return;
+  }
+  if (state.weatherErr || !state.weather) {
+    $("temp-sub").textContent = "";
+    wrap.innerHTML = `<div class="hint">${esc(state.weatherErr || "Loading weather…")}</div>`;
+    return;
+  }
+  const wx = state.weather, lyw = state.compare ? wx.last_year : null, unit = wx.unit;
+  let sub = `${wx.station}`;
+  if (wx.avg != null) sub += ` · avg ${wx.avg}${unit}, ${wx.low}–${wx.high}${unit}`;
+  if (lyw?.avg != null) sub += ` · ${fmtDate(lyw.date)}: avg ${lyw.avg}${unit}`;
+  $("temp-sub").textContent = sub;
+  const all = [...wx.hours, ...(lyw?.hours || [])].map((h) => h.temp);
+  if (!all.length) { wrap.innerHTML = `<div class="hint">The station has no readings for this day.</div>`; return; }
+  const H = 130, top = 8, bottom = 22, ih = H - top - bottom;
+  const { lo, hi, step: tickStep } = niceRange(Math.min(...all), Math.max(...all));
+  const y = (v) => top + ih - ((v - lo) / (hi - lo)) * ih;
+  const { W, m } = L;
+  let out = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" role="img" aria-label="Temperature by hour">`;
+  for (let v = lo; v <= hi + 1e-9; v += tickStep) {
+    out += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="${v === lo ? "var(--axis)" : "var(--grid)"}"/>`;
+    out += `<text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${v}°</text>`;
+  }
+  const line = (hrs, attrs) => {
+    if (!hrs.length) return "";
+    const d = hrs.map((h, i) => `${i ? "L" : "M"}${L.cx(h.local_hour)},${y(h.temp)}`).join(" ");
+    return `<path d="${d}" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" ${attrs}/>`;
+  };
+  if (lyw) out += line(lyw.hours, `stroke="var(--ref)" stroke-dasharray="4 3"`);
+  out += line(wx.hours, `stroke="var(--series-3)"`);
+  // Label the line ends directly instead of a separate legend.
+  const end = wx.hours[wx.hours.length - 1];
+  if (end) out += `<circle cx="${L.cx(end.local_hour)}" cy="${y(end.temp)}" r="4" fill="var(--series-3)" stroke="var(--surface-1)" stroke-width="2"/>`;
+  for (let hr = 0; hr < 24; hr += 3) out += `<text x="${L.cx(hr)}" y="${H - 5}" text-anchor="middle">${hourLabel(hr)}</text>`;
+  out += `<rect class="hover-band" x="0" y="${top}" width="${L.step}" height="${ih}" fill="var(--wash)" style="display:none"/>`;
+  out += `<rect x="${m.l}" y="${top}" width="${L.iw}" height="${ih}" fill="transparent" class="hit"/></svg>`;
+  if (lyw) {
+    out = `<div class="legend" style="margin:4px 0 0"><span><span class="temp-key"></span>${esc(fmtDate(wx.date))}</span><span><span class="ly-key dash"></span>${esc(fmtDate(lyw.date))}</span></div>` + out;
+  }
+  wrap.innerHTML = out;
+  attachHover(wrap, L, tipFor);
+}
+let resizeT; window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => state.hourly && renderHourly(), 150); });
+
+/* ---------- this year vs last year by day / week / month ---------- */
+state.cmpBy = localStorage.getItem("sense.cmpBy") || "day";
+async function loadCompare() {
+  for (const b of $("cmp-seg").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.by === state.cmpBy));
+  $("cmp-sub").textContent = "Loading…";
+  try {
+    state.cmp = await api(`/api/compare?by=${state.cmpBy}`);
+    renderCompare();
+  } catch (e) {
+    $("cmp-sub").textContent = e.message;
+  }
+}
+$("cmp-seg").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-by]"); if (!b) return;
+  state.cmpBy = b.dataset.by;
+  localStorage.setItem("sense.cmpBy", state.cmpBy);
+  loadCompare();
+});
+$("cmp-table-btn").onclick = (e) => {
+  const on = e.target.getAttribute("aria-pressed") !== "true";
+  e.target.setAttribute("aria-pressed", String(on));
+  $("cmp-table").style.display = on ? "block" : "none";
+  $("cmp-wrap").style.display = on ? "none" : "block";
+  $("cmp-hdd-section").style.display = on ? "none" : (state.cmp?.weather ? "" : "none");
+};
+
+function bucketLabel(b, by, long = false) {
+  const a = b.start, z = b.end;
+  if (by === "day") return fmtDate(a, long ? { weekday: "short", month: "short", day: "numeric", year: "numeric" } : { month: "short", day: "numeric" });
+  if (by === "month") {
+    const m = fmtDate(a, { month: long ? "long" : "short", ...(long || a.slice(5, 7) === "01" ? { year: "numeric" } : {}) });
+    const lastDay = new Date(Date.UTC(+a.slice(0, 4), +a.slice(5, 7), 0)).getUTCDate();
+    return +z.slice(8, 10) < lastDay ? `${m} 1–${+z.slice(8, 10)}` : m;
+  }
+  return `${fmtDate(a, { month: "short", day: "numeric" })}–${fmtDate(z, a.slice(5, 7) === z.slice(5, 7) ? { day: "numeric" } : { month: "short", day: "numeric" })}` + (long ? `, ${z.slice(0, 4)}` : "");
+}
+
+function renderCompare() {
+  const c = state.cmp, by = c.by, B = c.buckets;
+  // Only periods with data in both years count toward the summary, so a missing year can't inflate the change.
+  const both = (b, ...keys) => keys.every((k) => b.this[k] != null && b.last_year[k] != null);
+  const pairedSum = (keys, k) => {
+    const rows = B.filter((b) => both(b, ...keys));
+    return [rows.reduce((a, b) => a + b.this[k], 0), rows.reduce((a, b) => a + b.last_year[k], 0), rows.length];
+  };
+  const [kwh, kwhLy, nKwh] = pairedSum(["kwh"], "kwh");
+  const [hdd, hddLy, nHdd] = pairedSum(["hdd"], "hdd");
+  const [kwhR, kwhRLy] = pairedSum(["kwh", "hdd"], "kwh");
+  const [hddR, hddRLy] = pairedSum(["kwh", "hdd"], "hdd");
+  const unitName = { day: "days", week: "weeks", month: "months" }[by];
+  const span = { day: "last 30 days", week: "last 12 weeks", month: "last 12 months" }[by];
+  $("cmp-sub").textContent = `${span} (through yesterday) vs the same dates a year earlier` + (c.weather ? ` · degree-day base ${c.hdd_base}${c.unit}` : "");
+  const stat = (label, v, unit, lyv, digits = 0) =>
+    `<div><div class="label">${label}</div><div class="big">${v == null ? "–" : v.toFixed(digits)}<small>${unit}</small></div>` +
+    `<div class="ly">Last year ${lyv == null ? "–" : lyv.toFixed(digits)} · ${esc(change(v, lyv) || "–")}</div></div>`;
+  const scope = (n) => (n < B.length ? `<div class="ly">${n} of ${B.length} ${unitName} have data both years</div>` : "");
+  let summary = nKwh ? stat("Usage", kwh, "kWh", kwhLy).replace(/<\/div>$/, scope(nKwh) + "</div>")
+    : `<div><div class="label">Usage</div><div class="big">–</div><div class="ly">No overlap with last year's data</div></div>`;
+  if (c.weather && !c.weather_error && nHdd) {
+    summary += stat("Heating degree days", hdd, "HDD", hddLy).replace(/<\/div>$/, scope(nHdd) + "</div>");
+    if (hddR >= MIN_HDD && hddRLy >= MIN_HDD) summary += stat("kWh per degree day", kwhR / hddR, "kWh/HDD", kwhRLy / hddRLy, 2);
+  }
+  $("cmp-summary").innerHTML = summary;
+  $("cmp-legend").innerHTML = `<span><i style="background:var(--series-1)"></i>This year</span><span><i style="background:var(--ref)"></i>Last year</span>`;
+
+  const gaps = (x) => {
+    const g = [];
+    if (x.kwh_days < x.days) g.push(`usage for ${x.kwh_days}/${x.days} days`);
+    if (c.weather && x.hdd_days < x.days) g.push(`weather for ${x.hdd_days}/${x.days} days`);
+    return g.length ? ` (${g.join(", ")})` : "";
+  };
+  const tipFor = (i) => {
+    const b = B[i]; if (!b) return null;
+    const t = b.this, l = b.last_year;
+    const lines = [`<b>${esc(bucketLabel(t, by, true))}</b> vs ${esc(bucketLabel(l, by, true))}`,
+      `<span class="k" style="background:var(--series-1)"></span>${fmtKwh(t.kwh)} kWh${esc(gaps(t))}`,
+      `<span class="k" style="background:var(--ref)"></span>${fmtKwh(l.kwh)} kWh${esc(gaps(l))} · ${esc(change(t.kwh, l.kwh) || "–")}`];
+    if (c.weather) {
+      lines.push(`HDD ${t.hdd ?? "–"} vs ${l.hdd ?? "–"} · avg ${t.temp_avg ?? "–"}${c.unit} vs ${l.temp_avg ?? "–"}${c.unit}`);
+      if (t.hdd >= MIN_HDD && l.hdd >= MIN_HDD && t.kwh != null && l.kwh != null)
+        lines.push(`${(t.kwh / t.hdd).toFixed(2)} vs ${(l.kwh / l.hdd).toFixed(2)} kWh per degree day`);
+    }
+    return lines.join("<br>");
+  };
+
+  // table
+  const head = ["Period", "kWh", "Last year kWh", "Change"].concat(c.weather ? ["HDD", "Last year HDD", `Avg ${c.unit}`, `Last year avg ${c.unit}`] : []);
+  $("cmp-table").innerHTML = `<table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>` +
+    B.map((b) => {
+      const t = b.this, l = b.last_year;
+      const cells = [esc(bucketLabel(t, by, true)), fmtKwh(t.kwh, 1), fmtKwh(l.kwh, 1), esc(change(t.kwh, l.kwh) || "–")];
+      if (c.weather) cells.push(t.hdd ?? "–", l.hdd ?? "–", t.temp_avg ?? "–", l.temp_avg ?? "–");
+      return `<tr>${cells.map((x) => `<td>${x}</td>`).join("")}</tr>`;
+    }).join("") + `</tbody></table>`;
+
+  const wrap = $("cmp-wrap");
+  const W = Math.max(wrap.clientWidth, 300), m = { l: 44, r: 8 };
+  const iw = W - m.l - m.r, step = iw / B.length;
+  const L = { W, m, iw, step };
+  const labelEvery = Math.ceil(B.length / Math.max(2, Math.floor(iw / 64)));
+  const pairBars = (H, top, ih, vals, colors, fmtTick) => {
+    const max = niceMax(Math.max(...vals.flat().map((v) => v ?? 0), 0.001));
+    const y = (v) => top + ih - (v / max) * ih;
+    const groupW = Math.min(step * 0.76, 40), gap = 2, bw = (groupW - gap) / 2;
+    let out = "";
+    for (let i = 0; i <= 4; i++) {
+      const v = (max / 4) * i, yy = y(v);
+      out += `<line x1="${m.l}" x2="${W - m.r}" y1="${yy}" y2="${yy}" stroke="${i ? "var(--grid)" : "var(--axis)"}"/>`;
+      out += `<text x="${m.l - 6}" y="${yy + 4}" text-anchor="end">${fmtTick(v)}</text>`;
+    }
+    vals.forEach((pair, i) => {
+      const cx = m.l + step * i + step / 2;
+      pair.forEach((v, k) => {
+        if (!(v > 0)) return;
+        const x = cx - groupW / 2 + k * (bw + gap), t = y(v), h = Math.max(1, top + ih - t), r = Math.min(4, bw / 2, h);
+        out += `<path fill="${colors[k]}" d="M${x},${t + h} V${t + r} Q${x},${t} ${x + r},${t} H${x + bw - r} Q${x + bw},${t} ${x + bw},${t + r} V${t + h} Z"/>`;
+      });
+    });
+    return out;
+  };
+  const axis = (H) => B.map((b, i) => (B.length - 1 - i) % labelEvery === 0
+    ? `<text x="${m.l + step * i + step / 2}" y="${H - 6}" text-anchor="middle">${esc(bucketLabel(b.this, by))}</text>` : "").join("");
+  const overlay = (top, ih) => `<rect class="hover-band" x="0" y="${top}" width="${step}" height="${ih}" fill="var(--wash)" style="display:none"/>` +
+    `<rect x="${m.l}" y="${top}" width="${iw}" height="${ih}" fill="transparent" class="hit"/>`;
+  const fmtTickK = (v) => (v >= 1000 ? `${+(v / 1000).toFixed(1)}k` : `${+v.toFixed(1)}`);
+
+  wrap.querySelector("svg")?.remove();
+  const H = 230;
+  wrap.insertAdjacentHTML("beforeend", `<svg width="${W}" height="${H}" role="img" aria-label="Usage this year vs last year">` +
+    pairBars(H, 8, H - 32, B.map((b) => [b.this.kwh, b.last_year.kwh]), ["var(--series-1)", "var(--ref)"], fmtTickK) +
+    axis(H) + overlay(8, H - 32) + `</svg>`);
+
+  const hw = $("cmp-hdd-wrap");
+  hw.innerHTML = "";
+  $("cmp-hdd-section").style.display = c.weather && $("cmp-table").style.display === "none" ? "" : "none";
+  if (c.weather) {
+    if (c.weather_error) { hw.innerHTML = `<div class="hint">${esc(c.weather_error)}</div>`; $("cmp-hdd-sub").textContent = ""; }
+    else {
+      $("cmp-hdd-sub").textContent = `${c.unit === "°C" ? "°C" : "°F"}-days below ${c.hdd_base}${c.unit} · this year vs last year`;
+      const H2 = 140;
+      hw.innerHTML = `<div class="legend" style="margin:4px 0 0"><span><i style="background:var(--series-3)"></i>This year</span><span><i style="background:var(--ref)"></i>Last year</span></div>` +
+        `<svg width="${W}" height="${H2}" role="img" aria-label="Heating degree days this year vs last year">` +
+        pairBars(H2, 8, H2 - 30, B.map((b) => [b.this.hdd, b.last_year.hdd]), ["var(--series-3)", "var(--ref)"], fmtTickK) +
+        axis(H2) + overlay(8, H2 - 30) + `</svg>`;
+    }
+  }
+  // Shared hover across both charts.
+  const tip = $("cmp-tip");
+  const host = () => wrap.getBoundingClientRect();
+  const hide = () => { document.querySelectorAll("#cmp-wrap .hover-band, #cmp-hdd-wrap .hover-band").forEach((b) => (b.style.display = "none")); tip.style.display = "none"; };
+  for (const svg of [wrap.querySelector("svg"), hw.querySelector("svg")].filter(Boolean)) {
+    const hit = svg.querySelector(".hit");
+    hit.addEventListener("mousemove", (ev) => {
+      const i = Math.floor((ev.clientX - svg.getBoundingClientRect().left - m.l) / step);
+      const html = tipFor(i);
+      if (!html) return hide();
+      document.querySelectorAll("#cmp-wrap .hover-band, #cmp-hdd-wrap .hover-band").forEach((b) => { b.setAttribute("x", m.l + step * i); b.style.display = "block"; });
+      tip.innerHTML = html; tip.style.display = "block";
+      const h = host();
+      tip.style.left = Math.max(0, Math.min(ev.clientX - h.left + 14, W - tip.offsetWidth - 4)) + "px";
+      tip.style.top = (ev.clientY - h.top - 10) + "px";
+    });
+    hit.addEventListener("mouseleave", hide);
+  }
+}
+window.addEventListener("resize", () => { clearTimeout(window._cmpT); window._cmpT = setTimeout(() => state.cmp && renderCompare(), 150); });
+
+/* ---------- settings ---------- */
+$("settings-btn").onclick = async () => {
+  $("set-msg").textContent = ""; $("set-msg").className = "msg";
+  try {
+    const st = await api("/api/settings");
+    $("set-station").value = st.station;
+    $("set-units").value = st.units;
+    $("set-base").value = st.hdd_base;
+    $("set-base").dataset.original = st.hdd_base;
+    $("set-base").dataset.originalUnits = st.units;
+  } catch (e) { $("set-msg").textContent = e.message; $("set-msg").className = "msg err"; }
+  $("settings").showModal();
+};
+$("set-cancel").onclick = () => $("settings").close();
+$("set-units").onchange = () => {
+  // Switching units without touching the base moves it to that unit's standard.
+  if ($("set-base").value === $("set-base").dataset.original && $("set-units").value !== $("set-base").dataset.originalUnits)
+    $("set-base").value = $("set-units").value === "m" ? 18 : 65;
+};
+$("settings-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  $("set-save").disabled = true;
+  $("set-msg").className = "msg"; $("set-msg").textContent = "Checking the station…";
+  try {
+    const r = await api("/api/settings", { station: $("set-station").value, units: $("set-units").value, hdd_base: $("set-base").value });
+    const where = r.current?.neighborhood ? ` (${r.current.neighborhood})` : "";
+    $("set-msg").textContent = `Saved: ${r.station}${where}`;
+    setTimeout(() => $("settings").close(), 700);
+    state.status = await api("/api/status");
+    state.dd = null;
+    syncToggles();
+    loadCurrentWeather(); loadHourly(); loadCompare(); loadLastYear();
+  } catch (e) {
+    $("set-msg").textContent = e.message; $("set-msg").className = "msg err";
+  } finally { $("set-save").disabled = false; }
+});
+
+/* ---------- boot / polling ---------- */
+function stopPolling() { state.timers.forEach(clearInterval); state.timers = []; }
+async function boot() {
+  stopPolling();
+  state.status = await api("/api/status");
+  if (!state.status.authenticated) { showLogin(state.status.mfa_pending); return; }
+  state.tz = state.status.time_zone || null;
+  $("footer").textContent = `Sense dashboard v${state.status.version}` + (state.status.weather?.station ? ` · weather from ${state.status.weather.station}` : "");
+  document.querySelectorAll(".solar-only").forEach((el) => (el.style.display = state.status.solar_configured ? "" : "none"));
+  syncToggles();
+  await Promise.all([loadRealtime(), loadTrends().then(loadLastYear), loadHourly(), loadCurrentWeather(), loadCompare()]);
+  state.timers.push(setInterval(loadRealtime, 15000));
+  state.timers.push(setInterval(() => loadTrends().then(loadLastYear), 5 * 60000));
+  state.timers.push(setInterval(loadCurrentWeather, 5 * 60000));
+  state.timers.push(setInterval(() => { if (!state.day || state.day === localToday()) loadHourly(); }, 5 * 60000));
+}
+boot().catch((e) => showError(e.message));
+</script>
+
+</body>
+</html>
