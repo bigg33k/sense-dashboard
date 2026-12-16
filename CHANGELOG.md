@@ -6,6 +6,9 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+- MIT license, matching `sense_energy`.
+
 ## [0.1.0] - 2026-12-16
 
 First release.

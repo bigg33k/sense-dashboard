@@ -105,6 +105,10 @@ Releases are tagged `vMAJOR.MINOR.PATCH`, and changes are listed in
 To release: bump `__version__` in `version.py`, add a CHANGELOG entry, commit, then
 `git tag vX.Y.Z && git push --follow-tags`.
 
+## License
+
+[MIT](LICENSE), the same license as `sense_energy`.
+
 ## Credits
 
 Uses [`sense_energy`](https://github.com/scottbonline/sense) (MIT) by scottbonline and
