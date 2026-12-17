@@ -23,6 +23,8 @@ sent anywhere else except requests to Weather Underground for weather.
   earlier, with heating degree days underneath.
 - **Weather:** current conditions, an hourly temperature strip under the energy chart,
   heating degree days and kWh per degree day.
+- **Today's heating estimate:** today's forecast high/low drawn on the temperature strip,
+  projected degree days for the day, and expected usage.
 - **Settings:** pick any Weather Underground station, °F or °C, and the degree-day base.
 
 ## Requirements
@@ -74,6 +76,12 @@ Or set `SENSE_EMAIL` and `SENSE_PASSWORD` before starting it.
   method, from the station's daily summaries. Today's partial day uses hourly readings.
 - **kWh per degree day** divides usage by HDD. It includes baseload, so it's only a rough
   weather-adjusted measure. It's hidden below 10 HDD, where it swings wildly.
+- **Today's estimate:** the projected high and low are whichever is more extreme: what the
+  station has recorded so far or the forecast's calendar-day high/low. That gives today's
+  projected HDD. Expected usage fits the last 30 days as *kWh = always-on usage + kWh per
+  degree day × HDD*. It's shown only when the fit explains enough of the variation (R² ≥ 0.3).
+  Hover it for the fit. The forecast is the 5-day daily forecast included with PWS keys.
+  There's no hourly forecast, so it's shown as a range, not a line.
 - **Gaps:** a summary only counts periods with data in both years. If the station is
   missing days, the page says how many days a figure covers rather than filling them in.
 

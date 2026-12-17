@@ -149,6 +149,8 @@ class PWSWeather:
                 "precip_total": u.get("precipTotal"),
                 "solar_radiation": obs.get("solarRadiation"),
                 "unit": self.temp_unit,
+                "lat": obs.get("lat"),
+                "lon": obs.get("lon"),
             }
 
         return self._cached(("current",), CURRENT_TTL, fetch)
@@ -201,6 +203,55 @@ class PWSWeather:
 
         # Past days are final, so they are cached for the life of the server.
         return self._cached(("hourly", day.isoformat()), TODAY_TTL if day == today else None, fetch)
+
+    # ---------- forecast ----------
+
+    def forecast(self) -> list:
+        """Daily forecast highs/lows for the station's location (PWS keys include the 5-day daily forecast)."""
+
+        def fetch():
+            cur = self.current()
+            if cur.get("lat") is None or cur.get("lon") is None:
+                raise WeatherError("The station doesn't report its location, so there's no forecast.")
+            self._throttle()
+            try:
+                resp = self.http.get(
+                    "https://api.weather.com/v3/wx/forecast/daily/5day",
+                    params={
+                        "geocode": f"{cur['lat']:.2f},{cur['lon']:.2f}",
+                        "format": "json",
+                        "units": self.units,
+                        "language": "en-US",
+                        "apiKey": self.api_key,
+                    },
+                    timeout=TIMEOUT,
+                )
+            except requests.RequestException as e:
+                raise WeatherError(f"Weather Underground unreachable: {type(e).__name__}")
+            if resp.status_code in (401, 403):
+                raise WeatherError("This API key can't read the forecast.")
+            if resp.status_code != 200:
+                raise WeatherError(f"Forecast returned HTTP {resp.status_code}.")
+            j = resp.json()
+
+            def col(name, i):
+                v = j.get(name) or []
+                return v[i] if i < len(v) else None
+
+            days = []
+            for i, when in enumerate(j.get("validTimeLocal") or []):
+                days.append(
+                    {
+                        "date": when[:10],
+                        # Calendar-day values cover midnight to midnight, as degree days do.
+                        "high": col("calendarDayTemperatureMax", i) if col("calendarDayTemperatureMax", i) is not None else col("temperatureMax", i),
+                        "low": col("calendarDayTemperatureMin", i) if col("calendarDayTemperatureMin", i) is not None else col("temperatureMin", i),
+                        "narrative": col("narrative", i),
+                    }
+                )
+            return days
+
+        return self._cached(("forecast",), 1800, fetch)
 
     # ---------- daily summaries & heating degree days ----------
 

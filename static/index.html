@@ -200,6 +200,10 @@
       <div id="temp-section">
         <div class="strip-title"><h3>Temperature</h3><span id="temp-sub"></span></div>
         <div class="chart-wrap" id="temp-wrap"></div>
+        <div id="estimate" style="display:none">
+          <div class="strip-title"><h3>Today's heating estimate</h3><span id="est-sub"></span></div>
+          <div class="summary" id="est-summary" style="margin-top:6px"></div>
+        </div>
       </div>
       <div id="hourly-table" style="display:none"></div>
     </div>
@@ -565,10 +569,14 @@ async function loadHourly() {
   $("day-next").disabled = day >= localToday();
   const q = `date=${day}${state.compare ? "&compare=1" : ""}`;
   const wantWeather = state.showWeather && state.status?.weather?.configured;
-  const [h, w] = await Promise.allSettled([
+  const isToday = day === localToday();
+  const [h, w, est] = await Promise.allSettled([
     api(`/api/hourly?${q}`),
     wantWeather ? api(`/api/weather?${q}`) : Promise.resolve(null),
+    wantWeather && isToday ? api("/api/today_estimate") : Promise.resolve(null),
   ]);
+  state.est = est.status === "fulfilled" ? est.value : null;
+  state.estErr = est.status === "rejected" ? est.reason.message : null;
   if (h.status === "rejected") {
     $("hourly-wrap").querySelector("svg")?.remove();
     showError(`Hourly: ${h.reason.message}`);
@@ -761,8 +769,10 @@ function renderTemp(L, tipFor) {
   if (wx.avg != null) sub += ` · avg ${wx.avg}${unit}, ${wx.low}–${wx.high}${unit}`;
   if (lyw?.avg != null) sub += ` · ${fmtDate(lyw.date)}: avg ${lyw.avg}${unit}`;
   $("temp-sub").textContent = sub;
-  const all = [...wx.hours, ...(lyw?.hours || [])].map((h) => h.temp);
-  if (!all.length) { wrap.innerHTML = `<div class="hint">The station has no readings for this day.</div>`; return; }
+  const fc = state.est && state.est.date === wx.date ? state.est.forecast : null;
+  const all = [...wx.hours, ...(lyw?.hours || [])].map((h) => h.temp)
+    .concat(fc ? [fc.high, fc.low].filter((v) => v != null) : []);
+  if (!all.length) { wrap.innerHTML = `<div class="hint">The station has no readings for this day.</div>`; renderEstimate(); return; }
   const H = 130, top = 8, bottom = 22, ih = H - top - bottom;
   const { lo, hi, step: tickStep } = niceRange(Math.min(...all), Math.max(...all));
   const y = (v) => top + ih - ((v - lo) / (hi - lo)) * ih;
@@ -777,6 +787,15 @@ function renderTemp(L, tipFor) {
     const d = hrs.map((h, i) => `${i ? "L" : "M"}${L.cx(h.local_hour)},${y(h.temp)}`).join(" ");
     return `<path d="${d}" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" ${attrs}/>`;
   };
+  if (fc && fc.high != null && fc.low != null) {
+    // Forecast high–low for the whole day as a band: the daily forecast has no hourly shape to draw.
+    const yt = y(fc.high), yb = y(fc.low), x0 = m.l, x1 = W - m.r;
+    out += `<rect x="${x0}" y="${yt}" width="${x1 - x0}" height="${Math.max(1, yb - yt)}" fill="var(--series-3)" fill-opacity="0.12"/>`;
+    out += `<line x1="${x0}" x2="${x1}" y1="${yt}" y2="${yt}" stroke="var(--series-3)" stroke-opacity="0.6" stroke-dasharray="2 4"/>`;
+    out += `<line x1="${x0}" x2="${x1}" y1="${yb}" y2="${yb}" stroke="var(--series-3)" stroke-opacity="0.6" stroke-dasharray="2 4"/>`;
+    out += `<text x="${x1 - 4}" y="${yt - 4}" text-anchor="end">forecast high ${fc.high}°</text>`;
+    out += `<text x="${x1 - 4}" y="${yb + 13}" text-anchor="end">forecast low ${fc.low}°</text>`;
+  }
   if (lyw) out += line(lyw.hours, `stroke="var(--ref)" stroke-dasharray="4 3"`);
   out += line(wx.hours, `stroke="var(--series-3)"`);
   // Label the line ends directly instead of a separate legend.
@@ -785,11 +804,44 @@ function renderTemp(L, tipFor) {
   for (let hr = 0; hr < 24; hr += 3) out += `<text x="${L.cx(hr)}" y="${H - 5}" text-anchor="middle">${hourLabel(hr)}</text>`;
   out += `<rect class="hover-band" x="0" y="${top}" width="${L.step}" height="${ih}" fill="var(--wash)" style="display:none"/>`;
   out += `<rect x="${m.l}" y="${top}" width="${L.iw}" height="${ih}" fill="transparent" class="hit"/></svg>`;
-  if (lyw) {
-    out = `<div class="legend" style="margin:4px 0 0"><span><span class="temp-key"></span>${esc(fmtDate(wx.date))}</span><span><span class="ly-key dash"></span>${esc(fmtDate(lyw.date))}</span></div>` + out;
+  if (lyw || fc) {
+    out = `<div class="legend" style="margin:4px 0 0">${fc ? `<span><i style="background:var(--series-3);opacity:.25"></i>Forecast range</span>` : ""}<span><span class="temp-key"></span>${esc(fmtDate(wx.date))}</span>${lyw ? `<span><span class="ly-key dash"></span>${esc(fmtDate(lyw.date))}</span>` : ""}</div>` + out;
   }
   wrap.innerHTML = out;
   attachHover(wrap, L, tipFor);
+  renderEstimate();
+}
+
+function renderEstimate() {
+  const box = $("estimate");
+  const viewingToday = (state.day || localToday()) === localToday();
+  if (!state.showWeather || !viewingToday || !state.status?.weather?.configured) { box.style.display = "none"; return; }
+  box.style.display = "";
+  if (!state.est) {
+    $("est-sub").textContent = "";
+    $("est-summary").innerHTML = `<div class="hint">${esc(state.estErr || "Loading forecast…")}</div>`;
+    return;
+  }
+  const e = state.est, u = e.unit, p = e.projected, ly = e.last_year, md = e.model;
+  $("est-sub").textContent = `readings so far plus today's forecast · base ${e.hdd_base}${u}` + (e.forecast.narrative ? ` · ${e.forecast.narrative}` : "");
+  const lyDate = fmtDate(ly.date);
+  let html = `<div title="Degree days use the day's high and low: whichever is more extreme of what's been recorded so far and what's forecast.">
+    <div class="label">Heating degree days (est.)</div>
+    <div class="big">${p.hdd == null ? "–" : p.hdd.toFixed(0)}<small>HDD</small></div>
+    <div class="ly">High ${p.high ?? "–"}° / low ${p.low ?? "–"}°${e.observed.hours ? ` · so far ${e.observed.low}–${e.observed.high}°` : ""}</div>
+    <div class="ly">${esc(lyDate)}: ${ly.hdd ?? "–"} HDD${ly.high != null ? ` (${ly.low}–${ly.high}°)` : ""} · ${esc(change(p.hdd, ly.hdd) || "–")}</div></div>`;
+  if (md && md.usable && md.estimate_kwh != null) {
+    const outside = p.hdd < md.hdd_range[0] || p.hdd > md.hdd_range[1];
+    html += `<div title="Fit over the last ${md.days} days: ${md.base_kwh} kWh a day plus ${md.kwh_per_hdd} kWh per degree day (R² ${md.r2}).">
+      <div class="label">Expected usage today</div>
+      <div class="big">≈ ${fmtKwh(md.estimate_kwh, 0)}<small>kWh</small></div>
+      <div class="ly">So far ${fmtKwh(e.so_far_kwh, 1)} kWh · ${esc(lyDate)}: ${ly.kwh == null ? "–" : fmtKwh(ly.kwh, 1) + " kWh"}</div>
+      <div class="ly">${md.base_kwh} kWh/day + ${md.kwh_per_hdd} kWh per degree day (last ${md.days} days)${outside ? " · colder or milder than any of those days, so less certain" : ""}</div></div>`;
+  } else if (md) {
+    html += `<div><div class="label">Expected usage today</div><div class="big">–</div>
+      <div class="ly">Usage hasn't followed the temperature closely enough<br>over the last ${md.days} days to estimate it (R² ${md.r2}).</div></div>`;
+  }
+  $("est-summary").innerHTML = html;
 }
 let resizeT; window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => state.hourly && renderHourly(), 150); });
 

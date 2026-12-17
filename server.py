@@ -405,6 +405,76 @@ class Dashboard:
             ],
         }
 
+    def today_estimate(self):
+        """Projected heating degree days and usage for today, from readings so far plus the forecast."""
+        if not WEATHER.configured:
+            raise WeatherError("Weather is off: add an API key and choose a station.")
+        with self.lock:
+            tz = self.tz()
+            hours_today = self.hourly(None)["hours"]
+        today = datetime.now(tz).date()
+        ly_date = year_ago(today)
+        fc = next((d for d in WEATHER.forecast() if d["date"] == today.isoformat()), None)
+        if not fc:
+            raise WeatherError("No forecast for today yet.")
+
+        obs = WEATHER.hourly(today, tz, today)["hours"]
+        obs_hi = max(((h["high"] if h["high"] is not None else h["temp"]) for h in obs), default=None)
+        obs_lo = min(((h["low"] if h["low"] is not None else h["temp"]) for h in obs), default=None)
+        # The day's high and low are whichever is more extreme: what's happened or what's forecast.
+        hi = max(v for v in (fc["high"], obs_hi) if v is not None) if (fc["high"] is not None or obs_hi is not None) else None
+        lo = min(v for v in (fc["low"], obs_lo) if v is not None) if (fc["low"] is not None or obs_lo is not None) else None
+        hdd = WEATHER.hdd_of({"high": hi, "low": lo}) if hi is not None and lo is not None else None
+
+        ly_wx = WEATHER.daily(ly_date, ly_date, today).get(ly_date.isoformat())
+        with self.lock:
+            ly_kwh = self.usage_days(ly_date, ly_date, tz, today).get(ly_date.isoformat())
+
+        # Fit usage = base + slope * HDD over the last 30 complete days.
+        pts = [
+            (b["this"]["hdd"], b["this"]["kwh"])
+            for b in self.compare("day")["buckets"]
+            if b["this"]["hdd"] is not None and b["this"]["kwh"] is not None
+        ]
+        model = None
+        if len(pts) >= 14:
+            n = len(pts)
+            mx, my = sum(p[0] for p in pts) / n, sum(p[1] for p in pts) / n
+            sxx = sum((x - mx) ** 2 for x, _ in pts)
+            if sxx > 0:
+                slope = sum((x - mx) * (y - my) for x, y in pts) / sxx
+                base = my - slope * mx
+                ss_tot = sum((y - my) ** 2 for _, y in pts)
+                ss_res = sum((y - (base + slope * x)) ** 2 for x, y in pts)
+                r2 = 1 - ss_res / ss_tot if ss_tot else 0.0
+                model = {
+                    "days": n,
+                    "base_kwh": round(base, 1),
+                    "kwh_per_hdd": round(slope, 2),
+                    "r2": round(r2, 2),
+                    "hdd_range": [min(p[0] for p in pts), max(p[0] for p in pts)],
+                    # Only trust it when heating clearly drives usage.
+                    "usable": slope > 0 and r2 >= 0.3,
+                    "estimate_kwh": round(base + slope * hdd, 1) if hdd is not None else None,
+                }
+        return {
+            "date": today.isoformat(),
+            "unit": WEATHER.temp_unit,
+            "hdd_base": WEATHER.hdd_base,
+            "forecast": fc,
+            "observed": {"high": obs_hi, "low": obs_lo, "hours": len(obs)},
+            "projected": {"high": hi, "low": lo, "hdd": round(hdd, 1) if hdd is not None else None},
+            "so_far_kwh": round(sum(h["consumption"] for h in hours_today), 1),
+            "last_year": {
+                "date": ly_date.isoformat(),
+                "high": ly_wx and ly_wx["high"],
+                "low": ly_wx and ly_wx["low"],
+                "hdd": round(WEATHER.hdd_of(ly_wx), 1) if ly_wx else None,
+                "kwh": round(ly_kwh, 1) if ly_kwh is not None else None,
+            },
+            "model": model,
+        }
+
     def degree_days(self):
         """Heating degree days so far in each current period, and to the same point last year."""
         if not WEATHER.configured:
@@ -642,6 +712,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/last_year": DASH.last_year,
             "/api/compare": lambda: DASH.compare((q.get("by") or ["day"])[0]),
             "/api/degree_days": DASH.degree_days,
+            "/api/today_estimate": DASH.today_estimate,
             "/api/settings": get_settings,
             "/api/weather/current": WEATHER.current,
             "/api/weather": lambda: DASH.weather_day((q.get("date") or [None])[0], "compare" in q),

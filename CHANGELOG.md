@@ -8,6 +8,11 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 - MIT license, matching `sense_energy`.
+- Today's forecast high/low as a band on the temperature strip.
+- Today's heating estimate: projected heating degree days from readings so far plus the
+  forecast, beside the same date last year.
+- Expected usage for today from a fit of the last 30 days' usage against degree days.
+  Shown only when usage clearly follows the temperature.
 
 ## [0.1.0] - 2026-12-16
 
