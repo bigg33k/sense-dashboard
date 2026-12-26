@@ -6,6 +6,8 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-26
+
 ### Added
 - MIT license, matching `sense_energy`.
 - Today's forecast high/low as a band on the temperature strip.
@@ -47,5 +49,6 @@ First release.
   before it's saved.
 - Disk cache for past days, and pacing for Weather Underground's rate limit.
 
-[Unreleased]: https://github.com/bigg33k/sense-dashboard/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/bigg33k/sense-dashboard/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/bigg33k/sense-dashboard/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/bigg33k/sense-dashboard/releases/tag/v0.1.0
