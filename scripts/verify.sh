@@ -84,6 +84,7 @@ stage_static() {
   "$BIN/ruff" check . || status=1
   "$BIN/mypy" || status=1
   bash -n scripts/verify.sh || status=1
+  bash -n start.sh || status=1
   return $status
 }
 

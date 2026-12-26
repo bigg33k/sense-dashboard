@@ -39,6 +39,13 @@ sent anywhere else except requests to Weather Underground for weather.
 ```sh
 git clone https://github.com/bigg33k/sense-dashboard.git
 cd sense-dashboard
+./start.sh
+```
+
+`start.sh` installs what's needed in `.venv`, starts the server and opens the page. Ctrl-C stops
+it. Or do it by hand:
+
+```sh
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/python server.py

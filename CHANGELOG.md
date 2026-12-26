@@ -6,6 +6,9 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `start.sh`, which installs, starts and opens the dashboard in one step.
+
 ## [0.1.1] - 2026-12-26
 
 ### Added
