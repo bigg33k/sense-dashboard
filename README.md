@@ -61,6 +61,7 @@ Or set `SENSE_EMAIL` and `SENSE_PASSWORD` before starting it.
 | Setting | Where | Default |
 |---|---|---|
 | Port / host | `--port`, `--host` | `8765`, `127.0.0.1` |
+| Extra host names to answer to | `--allow-host NAME` (repeatable) | none |
 | Sense login | sign-in page, or `SENSE_EMAIL` + `SENSE_PASSWORD` | – |
 | Weather API key | `.wu_api_key` or `WU_API_KEY` | none (weather off) |
 | Station, units, degree-day base | **Settings** in the page (`.settings.json`) | none, °F, 65 °F / 18 °C |
@@ -91,17 +92,32 @@ Files the server writes next to `server.py`. All of them are git-ignored:
 
 | File | Contents |
 |---|---|
-| `.sense_auth.json` | Sense session tokens (not your password), mode 600. **Sign out** deletes it. |
+| `.sense_auth.json` | Sense session tokens (not your password), mode 600. **Sign out** deletes it and asks Sense to end the session. |
 | `.wu_api_key` | your Weather Underground key, if you saved it there |
 | `.settings.json` | station, units, degree-day base |
-| `.cache/` | past days' usage and weather, which never change, so they're fetched once |
+| `.cache/` | past days' usage and weather, which never change, so they're fetched once. **Sign out** keeps it; delete the folder to remove it. |
 
 The server has no login of its own and listens only on `127.0.0.1`. Don't expose it on a
-network without putting authentication in front of it.
+network without putting authentication in front of it. It answers only to `localhost`, IP
+addresses and names given with `--allow-host`, so other websites can't reach it by pointing
+their own name at your computer. Behind a proxy, pass the proxy's host name.
 
 Sense's API is unofficial and can change. Totals and hourly data are cached for 5 minutes
 to go easy on it. Weather requests are paced to stay under the free key's 30 calls a
 minute.
+
+## Development
+
+```sh
+python3 -m venv .venv-dev
+.venv-dev/bin/pip install -r requirements-dev.txt
+.venv-dev/bin/playwright install chromium
+scripts/verify.sh
+```
+
+`scripts/verify.sh` runs lint, types, unit, integration and browser tests, Semgrep, secret and
+dependency checks, and a clean install. It also needs `semgrep` and `gitleaks`. Tests use
+made-up data and never contact Sense or Weather Underground.
 
 ## Versioning
 

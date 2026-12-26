@@ -57,8 +57,8 @@ class PWSWeather:
         self._units_key = {"e": "imperial", "m": "metric", "h": "uk_hybrid", "s": "metric_si"}.get(self.units, "imperial")
         self.http = requests.Session()
         self.lock = threading.Lock()
-        self._cache = {}  # key -> (fetched_at, value)
-        self._calls = deque()
+        self._cache: dict = {}  # key -> (fetched_at, value)
+        self._calls: deque = deque()
         self._rate_lock = threading.Lock()
         self._daily_disk = DiskCache(f"wu_daily_{self.station}_{self.units}")
         base = hdd_base if hdd_base is not None else os.environ.get("HDD_BASE")
@@ -86,7 +86,7 @@ class PWSWeather:
         try:
             resp = self.http.get(BASE + path, params=params, timeout=TIMEOUT)
         except requests.RequestException as e:
-            raise WeatherError(f"Weather Underground unreachable: {type(e).__name__}")
+            raise WeatherError(f"Weather Underground unreachable: {type(e).__name__}") from e
         if resp.status_code == 204:
             return {"observations": []}  # no data for that date
         if resp.status_code in (401, 403):
@@ -227,7 +227,7 @@ class PWSWeather:
                     timeout=TIMEOUT,
                 )
             except requests.RequestException as e:
-                raise WeatherError(f"Weather Underground unreachable: {type(e).__name__}")
+                raise WeatherError(f"Weather Underground unreachable: {type(e).__name__}") from e
             if resp.status_code in (401, 403):
                 raise WeatherError("This API key can't read the forecast.")
             if resp.status_code != 200:
@@ -260,7 +260,7 @@ class PWSWeather:
         last = min(last, yesterday)
         key = first.isoformat()
         complete = last == (first.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
-        if complete and (hit := self._daily_disk.get(key)) is not None:
+        if complete and (hit := self._daily_disk.get(key)):
             return hit
 
         def fetch():
@@ -274,17 +274,17 @@ class PWSWeather:
                     days[local] = {"high": hi, "low": lo, "avg": u.get("tempAvg")}
             return days
 
-        if complete:
-            days = fetch()
+        days = self._cached(("daily", key, last.isoformat()), TODAY_TTL, fetch)
+        # An empty month may be a passing problem, so it is only kept for a few minutes.
+        if complete and days:
             self._daily_disk.put(key, days)
-            return days
-        return self._cached(("daily", key, last.isoformat()), TODAY_TTL, fetch)
+        return days
 
     def daily(self, start: date, end: date, today: date) -> dict:
         """Daily temperature summaries for start..end (inclusive, completed days only)."""
         yesterday = today - timedelta(days=1)
         end = min(end, yesterday)
-        out = {}
+        out: dict = {}
         if start > end:
             return out
         for first, last in month_chunks(start, end):

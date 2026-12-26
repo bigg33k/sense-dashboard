@@ -1,0 +1,8 @@
+# Tools for scripts/verify.sh. Installed in .venv-dev, separate from the app's own .venv.
+-r requirements.txt
+mypy==2.5.0
+pip-audit==2.10.1
+playwright==1.66.1
+pytest==9.2.0
+ruff==0.17.8
+types-requests==2.33.0.20261030

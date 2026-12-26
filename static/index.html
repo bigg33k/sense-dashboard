@@ -502,7 +502,7 @@ function renderTotals() {
     let note = "";
     if (state.compare) {
       if (!ly) note = `<div class="ly">Loading last year…</div>`;
-      else if (u === "%") note = `<div class="ly">Last year ${lyFull ?? "–"}%</div>`;
+      else if (u === "%") note = `<div class="ly">Last year ${esc(lyFull ?? "–")}%</div>`;
       else {
         const parts = [];
         if (lyTo != null) parts.push(`Same point last year ${fmtKwh(lyTo)} · ${change(v, lyTo)}`);
@@ -510,7 +510,7 @@ function renderTotals() {
         note = `<div class="ly">${parts.map(esc).join("<br>")}</div>`;
       }
     }
-    return `<div class="tile"><div class="label">${l}</div><div class="value">${u === "%" ? (v ?? "–") : fmtKwh(v)}<small>${u}</small></div>${note}</div>`;
+    return `<div class="tile"><div class="label">${l}</div><div class="value">${u === "%" ? esc(v ?? "–") : fmtKwh(v)}<small>${u}</small></div>${note}</div>`;
   }).join("") + ddTiles;
   const start = s.start ? new Date(s.start) : null;
   const dateOpts = { timeZone: state.tz || undefined, month: "short", day: "numeric", year: "numeric" };
@@ -793,8 +793,8 @@ function renderTemp(L, tipFor) {
     out += `<rect x="${x0}" y="${yt}" width="${x1 - x0}" height="${Math.max(1, yb - yt)}" fill="var(--series-3)" fill-opacity="0.12"/>`;
     out += `<line x1="${x0}" x2="${x1}" y1="${yt}" y2="${yt}" stroke="var(--series-3)" stroke-opacity="0.6" stroke-dasharray="2 4"/>`;
     out += `<line x1="${x0}" x2="${x1}" y1="${yb}" y2="${yb}" stroke="var(--series-3)" stroke-opacity="0.6" stroke-dasharray="2 4"/>`;
-    out += `<text x="${x1 - 4}" y="${yt - 4}" text-anchor="end">forecast high ${fc.high}°</text>`;
-    out += `<text x="${x1 - 4}" y="${yb + 13}" text-anchor="end">forecast low ${fc.low}°</text>`;
+    out += `<text x="${x1 - 4}" y="${yt - 4}" text-anchor="end">forecast high ${esc(fc.high)}°</text>`;
+    out += `<text x="${x1 - 4}" y="${yb + 13}" text-anchor="end">forecast low ${esc(fc.low)}°</text>`;
   }
   if (lyw) out += line(lyw.hours, `stroke="var(--ref)" stroke-dasharray="4 3"`);
   out += line(wx.hours, `stroke="var(--series-3)"`);
@@ -828,8 +828,8 @@ function renderEstimate() {
   let html = `<div title="Degree days use the day's high and low: whichever is more extreme of what's been recorded so far and what's forecast.">
     <div class="label">Heating degree days (est.)</div>
     <div class="big">${p.hdd == null ? "–" : p.hdd.toFixed(0)}<small>HDD</small></div>
-    <div class="ly">High ${p.high ?? "–"}° / low ${p.low ?? "–"}°${e.observed.hours ? ` · so far ${e.observed.low}–${e.observed.high}°` : ""}</div>
-    <div class="ly">${esc(lyDate)}: ${ly.hdd ?? "–"} HDD${ly.high != null ? ` (${ly.low}–${ly.high}°)` : ""} · ${esc(change(p.hdd, ly.hdd) || "–")}</div></div>`;
+    <div class="ly">High ${esc(p.high ?? "–")}° / low ${esc(p.low ?? "–")}°${e.observed.hours ? ` · so far ${esc(e.observed.low)}–${esc(e.observed.high)}°` : ""}</div>
+    <div class="ly">${esc(lyDate)}: ${ly.hdd ?? "–"} HDD${ly.high != null ? ` (${esc(ly.low)}–${esc(ly.high)}°)` : ""} · ${esc(change(p.hdd, ly.hdd) || "–")}</div></div>`;
   if (md && md.usable && md.estimate_kwh != null) {
     const outside = p.hdd < md.hdd_range[0] || p.hdd > md.hdd_range[1];
     html += `<div title="Fit over the last ${md.days} days: ${md.base_kwh} kWh a day plus ${md.kwh_per_hdd} kWh per degree day (R² ${md.r2}).">

@@ -8,6 +8,9 @@ does not need to sign in again. The server only listens on localhost.
 """
 
 import argparse
+import base64
+import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -17,7 +20,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlparse, urlsplit
 from zoneinfo import ZoneInfo
 
 HERE = Path(__file__).resolve().parent
@@ -32,6 +35,7 @@ from sense_energy import (  # noqa: E402
     SenseMFARequiredException,
     TREND_SCALES,
 )
+from sense_energy.sense_api import API_URL  # noqa: E402
 
 from diskcache import DiskCache  # noqa: E402
 from version import __version__  # noqa: E402
@@ -62,6 +66,27 @@ STATIC_DIR = HERE / "static"
 TREND_TTL = 300  # seconds between trend refreshes from the Sense API
 HOURLY_TTL = 300
 REALTIME_RATE_LIMIT = 15  # seconds; the library returns cached data in between
+MAX_BODY = 64 * 1024  # bytes; the page only posts small JSON objects
+
+
+def write_private(path: Path, text: str) -> None:
+    """Replace a file with one that only this user could ever read, even while it's being written."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        f.write(text)
+    tmp.replace(path)
+
+
+class SenseClient(Senseable):
+    """Senseable that reports when it has swapped its tokens for new ones."""
+
+    on_renew = None
+
+    def renew_auth(self):
+        super().renew_auth()
+        if self.on_renew:
+            self.on_renew(self)
 
 
 class Dashboard:
@@ -81,8 +106,9 @@ class Dashboard:
     # ---------- auth ----------
 
     def _new_client(self, device_id=None):
-        client = Senseable(device_id=device_id)
+        client = SenseClient(device_id=device_id)
         client.rate_limit = REALTIME_RATE_LIMIT
+        client.on_renew = self._renewed
         return client
 
     def _finish_login(self, client):
@@ -94,6 +120,11 @@ class Dashboard:
         client.get_monitor_data()
         self._save_auth()
 
+    def _renewed(self, client):
+        # The old refresh token may stop working, so a restart needs the new one.
+        if client is self.sense:
+            self._save_auth()
+
     def _save_auth(self):
         s = self.sense
         data = {
@@ -103,8 +134,7 @@ class Dashboard:
             "refresh_token": s.refresh_token,
             "monitor_id": s.sense_monitor_id,
         }
-        AUTH_FILE.write_text(json.dumps(data))
-        os.chmod(AUTH_FILE, 0o600)
+        write_private(AUTH_FILE, json.dumps(data))
 
     def restore(self):
         """Resume a cached session, or sign in from environment variables."""
@@ -154,7 +184,8 @@ class Dashboard:
         with self.lock:
             if self.sense:
                 try:
-                    self.sense.logout()
+                    # Not self.sense.logout(): it doesn't send the token, so Sense can't tell which session to end.
+                    self.sense.s.get(API_URL + "logout", headers=self.sense.headers, timeout=self.sense.api_timeout)
                 except Exception:
                     pass
             self.sense = None
@@ -311,10 +342,10 @@ class Dashboard:
         nxt = (first.replace(day=28) + timedelta(days=4)).replace(day=1)
         complete = nxt <= today
         key = f"{self.require().sense_monitor_id}:{first.isoformat()}"
-        if complete and (hit := self._usage_disk.get(key)) is not None:
+        if complete and (hit := self._usage_disk.get(key)):
             return hit
         mem = self._month_usage_mem.get(key)
-        if not complete and mem and time.time() - mem[0] < HOURLY_TTL:
+        if mem and time.time() - mem[0] < HOURLY_TTL:
             return mem[1]
         mid = datetime(first.year, first.month, 15, 12, tzinfo=tz).astimezone(timezone.utc)
         usage, _ = self._raw_period(Scale.MONTH, mid, with_solar=False)
@@ -328,7 +359,8 @@ class Dashboard:
             d = start + timedelta(days=i)
             if d < today and isinstance(v, (int, float)):
                 days[d.isoformat()] = v
-        if complete:
+        # An empty month may be a failed response, so it is only kept for a few minutes.
+        if complete and days:
             self._usage_disk.put(key, days)
         else:
             self._month_usage_mem[key] = (time.time(), days)
@@ -401,7 +433,7 @@ class Dashboard:
             "weather_error": wx_err,
             "buckets": [
                 {"this": summarize(a, b, usage, wx), "last_year": summarize(c, d, usage_ly, wx_ly)}
-                for (a, b), (c, d) in zip(buckets, ly_buckets)
+                for (a, b), (c, d) in zip(buckets, ly_buckets, strict=True)
             ],
         }
 
@@ -563,7 +595,7 @@ def save_settings(body: dict):
         try:
             base = float(base)
         except (TypeError, ValueError):
-            raise ValueError("Degree-day base must be a number.")
+            raise ValueError("Degree-day base must be a number.") from None
         if not -30 <= base <= 100:
             raise ValueError("Degree-day base is out of range.")
     candidate = make_weather({"station": station, "units": units, "hdd_base": base})
@@ -663,18 +695,63 @@ def summarize_last_year(scale, usage, solar, this_start, now, tz):
 DASH = Dashboard()
 
 
+def allowed_hosts(bind_host: str, extra=()) -> frozenset:
+    """Host names the server answers to, besides IP addresses."""
+    return frozenset(h.lower() for h in ("localhost", bind_host, *extra))
+
+
+def page_policy(page: bytes) -> str:
+    """Content-Security-Policy that runs the page's own inline script and nothing else."""
+    scripts = re.findall(rb"<script>(.*?)</script>", page, re.S)
+    hashes = " ".join(f"'sha256-{base64.b64encode(hashlib.sha256(s).digest()).decode()}'" for s in scripts)
+    return (
+        f"default-src 'none'; script-src {hashes}; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; "
+        "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    )
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = f"SenseDashboard/{__version__}"
+    timeout = 30  # seconds a client may stall while sending or receiving
+    allowed_hosts = allowed_hosts("127.0.0.1")
 
     def log_message(self, fmt, *args):
         if os.environ.get("SENSE_DASH_VERBOSE"):
             super().log_message(fmt, *args)
 
-    def _send(self, status, body: bytes, ctype="application/json"):
+    def _host_ok(self) -> bool:
+        """Refuse unknown host names: a site can point its own name at 127.0.0.1 to read this server (DNS rebinding).
+
+        That trick needs a name, so plain IP addresses are fine.
+        """
+        host = self.headers.get("Host", "")
+        if not re.fullmatch(r"[A-Za-z0-9._-]+(:\d+)?|\[[0-9A-Fa-f:.]+\](:\d+)?", host):
+            return False
+        try:
+            name = urlsplit(f"//{host}").hostname or ""
+            if name in self.allowed_hosts:
+                return True
+            ipaddress.ip_address(name)
+            return True
+        except ValueError:
+            return False
+
+    def _origin_ok(self) -> bool:
+        origin = self.headers.get("Origin")
+        if origin is None:  # not a browser
+            return True
+        host = self.headers.get("Host", "").lower()
+        return origin.lower() in (f"http://{host}", f"https://{host}")
+
+    def _send(self, status, body: bytes, ctype="application/json", policy="default-src 'none'; frame-ancestors 'none'"):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", policy)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "same-origin")
         self.end_headers()
         self.wfile.write(body)
 
@@ -682,10 +759,16 @@ class Handler(BaseHTTPRequestHandler):
         self._send(status, json.dumps(obj).encode())
 
     def _body(self):
+        """The request's JSON object. Raises ValueError if it isn't one."""
         length = int(self.headers.get("Content-Length") or 0)
+        if length < 0:
+            raise ValueError("negative length")
         if not length:
             return {}
-        return json.loads(self.rfile.read(length))
+        body = json.loads(self.rfile.read(length))
+        if not isinstance(body, dict):
+            raise ValueError("not an object")
+        return body
 
     def _guard(self, fn):
         try:
@@ -700,6 +783,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(502, {"error": f"{type(e).__name__}: {e}"})
 
     def do_GET(self):
+        if not self._host_ok():
+            return self._json(403, {"error": "Unknown host name. See --allow-host."})
         url = urlparse(self.path)
         q = parse_qs(url.query)
         routes = {
@@ -720,17 +805,25 @@ class Handler(BaseHTTPRequestHandler):
         if url.path in routes:
             return self._guard(routes[url.path])
         if url.path in ("/", "/index.html"):
-            return self._send(200, (STATIC_DIR / "index.html").read_bytes(), "text/html; charset=utf-8")
+            page = (STATIC_DIR / "index.html").read_bytes()
+            return self._send(200, page, "text/html; charset=utf-8", page_policy(page))
         self._json(404, {"error": "Not found"})
 
     def do_POST(self):
+        if not self._host_ok():
+            return self._json(403, {"error": "Unknown host name. See --allow-host."})
+        if not self._origin_ok():
+            return self._json(403, {"error": "Requests from other sites are not accepted."})
         # Reject cross-site form posts: only same-origin JSON requests are accepted.
         if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
             return self._json(415, {"error": "JSON body required"})
         path = urlparse(self.path).path
+        length = self.headers.get("Content-Length") or "0"
+        if length.isdecimal() and int(length) > MAX_BODY:
+            return self._json(413, {"error": "Request too large"})
         try:
             body = self._body()
-        except json.JSONDecodeError:
+        except ValueError:
             return self._json(400, {"error": "Bad JSON"})
         if path == "/api/login":
             return self._guard(lambda: DASH.login(body.get("email", ""), body.get("password", "")))
@@ -748,10 +841,14 @@ def main():
     parser.add_argument("--version", action="version", version=f"sense-dashboard {__version__}")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--host", default="127.0.0.1", help="Keep on localhost unless you add your own auth.")
+    parser.add_argument(
+        "--allow-host", action="append", default=[], metavar="NAME", help="Also answer to this host name, e.g. behind a proxy. Repeatable."
+    )
     args = parser.parse_args()
+    Handler.allowed_hosts = allowed_hosts(args.host, args.allow_host)
     DASH.restore()
     httpd = ThreadingHTTPServer((args.host, args.port), Handler)
-    print(f"Sense dashboard {__version__} on http://{args.host}:{args.port}")
+    print(f"Sense dashboard {__version__} on http://{args.host}:{httpd.server_address[1]}")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

@@ -13,6 +13,19 @@ All notable changes to this project are listed here. The format follows
   forecast, beside the same date last year.
 - Expected usage for today from a fit of the last 30 days' usage against degree days.
   Shown only when usage clearly follows the temperature.
+- `--allow-host` for host names the server should answer to, such as a proxy's.
+- Tests and `scripts/verify.sh`.
+
+### Fixed
+- A month that failed to load, or came back empty, is fetched again instead of staying blank.
+- Renewed Sense tokens are saved, so a restart keeps the session.
+
+### Security
+- Requests for unknown host names, and posts from other sites, are refused (DNS rebinding).
+- The token file is created readable only by you, rather than restricted just after.
+- Sign out sends the session token, so Sense can tell which session to end.
+- Added a Content-Security-Policy and anti-framing headers, a request size limit and a timeout.
+- Solar percentage and forecast values are escaped before they're shown.
 
 ## [0.1.0] - 2026-12-16
 
